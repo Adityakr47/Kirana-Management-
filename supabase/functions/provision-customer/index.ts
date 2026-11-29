@@ -1,4 +1,4 @@
-import { serve } from "std/http/server.ts";
+// import { serve } from "std/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -25,7 +25,7 @@ function successResponse(data: Record<string, unknown>) {
   });
 }
 
-serve(async (req) => {
+Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("OK", { headers: corsHeaders });
   }
