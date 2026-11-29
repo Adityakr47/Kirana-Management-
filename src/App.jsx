@@ -4,12 +4,19 @@ import FeatureCards from './components/FeatureCards';
 import TrustSection from './components/TrustSection';
 import Footer from './components/Footer';
 import LoginPage from './components/LoginPage';
+import SignupPage from './components/SignupPage';
 
 function App() {
-  const isLoginRoute = window.location.pathname.replace(/\/+$/, '') === '/login';
+  const pathname = window.location.pathname.replace(/\/+$/, '');
+  const isLoginRoute = pathname === '/login';
+  const isSignupRoute = pathname === '/signup';
 
   if (isLoginRoute) {
     return <LoginPage />;
+  }
+
+  if (isSignupRoute) {
+    return <SignupPage />;
   }
 
   return (

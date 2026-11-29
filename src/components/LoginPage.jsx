@@ -31,7 +31,7 @@ const LoginPage = () => {
     <div className="min-h-screen bg-white">
       <Navbar current="login" />
 
-      <main className="pt-24 lg:pt-28 pb-12">
+      <main className="pt-18 lg:pt-20 pb-8">
         <div className="relative min-h-[calc(100vh-9rem)] w-full bg-gradient-to-b from-cyan-light via-white to-teal-light overflow-hidden">
           <div className="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-teal-bright/10 pointer-events-none" aria-hidden="true" />
           <div className="absolute bottom-0 -left-24 w-80 h-80 rounded-full bg-orange-accent/10 pointer-events-none" aria-hidden="true" />
