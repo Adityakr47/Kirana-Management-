@@ -14,6 +14,7 @@ const SignupPage = () => {
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [accountType, setAccountType] = useState('customer');
 
   const validateEmail = (email) => {
     const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -93,6 +94,7 @@ const SignupPage = () => {
         body: JSON.stringify({
           email: formData.email,
           password: formData.password,
+          accountType: accountType,
         }),
       });
 
@@ -108,7 +110,14 @@ const SignupPage = () => {
       }
 
       setSuccessMessage('Account created successfully! Redirecting...');
-      
+
+      try {
+        localStorage.setItem('kirana_account_type', accountType);
+        localStorage.setItem('kirana_user_email', formData.email);
+      } catch {
+        /* ignore storage errors */
+      }
+
       setTimeout(() => {
         window.location.href = '/onboarding';
       }, 2000);
@@ -237,6 +246,31 @@ const SignupPage = () => {
                   )}
 
                   <form className="space-y-3.5" onSubmit={handleSubmit}>
+                    <div>
+                      <span className="block text-sm font-semibold text-primary-navy mb-1.5">Account Type</span>
+                      <div className="grid grid-cols-2 gap-1 p-1 bg-cyan-light/50 rounded-xl border border-gray-border/70">
+                        {[
+                          { label: 'Customer', value: 'customer' },
+                          { label: 'Shopkeeper', value: 'shopkeeper' },
+                        ].map((option) => (
+                          <button
+                            key={option.value}
+                            type="button"
+                            onClick={() => setAccountType(option.value)}
+                            className={`py-2 rounded-lg text-sm font-semibold transition-colors ${
+                              accountType === option.value
+                                ? 'bg-primary-navy text-white shadow'
+                                : 'text-primary-dark/70 hover:text-primary-navy'
+                            }`}
+                            aria-pressed={accountType === option.value}
+                            disabled={isLoading}
+                          >
+                            {option.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
                     <div>
                       <label htmlFor="email" className="block text-sm font-semibold text-primary-navy mb-1.5">
                         Email Address
