@@ -1,7 +1,12 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import Navbar from './Navbar';
+import { useAuth } from '../context/AuthContext';
 
 const SignupPage = () => {
+  const navigate = useNavigate();
+  const { signUp } = useAuth();
+
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -14,7 +19,8 @@ const SignupPage = () => {
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
-  const [accountType, setAccountType] = useState('customer');
+  const [accountType, setAccountType] = useState('shopkeeper');
+  const [showVerificationNotice, setShowVerificationNotice] = useState(false);
 
   const validateEmail = (email) => {
     const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -44,16 +50,37 @@ const SignupPage = () => {
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
-    
+
     if (errors[name]) {
       setErrors((prev) => ({ ...prev, [name]: '' }));
     }
+  };
+
+  const provisionRole = async (userId) => {
+    const endpoint = accountType === 'shopkeeper' 
+      ? '/functions/v1/provision-shopkeeper' 
+      : '/functions/v1/provision-customer';
+
+    const response = await fetch(`${window.location.origin}${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: userId }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || 'Provisioning failed');
+    }
+
+    return data;
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMessage('');
     setSuccessMessage('');
+    setShowVerificationNotice(false);
 
     const newErrors = {};
 
@@ -86,43 +113,35 @@ const SignupPage = () => {
     setIsLoading(true);
 
     try {
-      const response = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          email: formData.email,
-          password: formData.password,
-          accountType: accountType,
-        }),
-      });
+      const { data, error } = await signUp(formData.email, formData.password);
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        if (response.status === 409) {
+      if (error) {
+        if (error.message.includes('already registered') || error.message.includes('already exists')) {
           setErrorMessage('An account with this email already exists');
         } else {
-          setErrorMessage(data.message || 'Registration failed. Please try again.');
+          setErrorMessage(error.message || 'Registration failed. Please try again.');
         }
         return;
       }
 
-      setSuccessMessage('Account created successfully! Redirecting...');
+      if (data.user) {
+        // Provision role via Edge Function (server-side)
+        await provisionRole(data.user.id);
 
-      try {
-        localStorage.setItem('kirana_account_type', accountType);
-        localStorage.setItem('kirana_user_email', formData.email);
-      } catch {
-        /* ignore storage errors */
+        if (!data.session) {
+          // Email verification required
+          setShowVerificationNotice(true);
+          setSuccessMessage('Account created! Please check your email and click the verification link to activate your account.');
+        } else {
+          // Auto-confirmed
+          setSuccessMessage('Account created successfully! Redirecting...');
+          setTimeout(() => {
+            navigate(accountType === 'shopkeeper' ? '/dashboard' : '/customer/dashboard');
+          }, 1500);
+        }
       }
-
-      setTimeout(() => {
-        window.location.href = '/onboarding';
-      }, 2000);
-    } catch {
-      setErrorMessage('Network error. Please check your connection and try again.');
+    } catch (err) {
+      setErrorMessage(err.message || 'Network error. Please check your connection and try again.');
     } finally {
       setIsLoading(false);
     }
@@ -131,9 +150,9 @@ const SignupPage = () => {
   const handleGoogleSignup = async () => {
     setErrorMessage('');
     setIsGoogleLoading(true);
-    
+
     try {
-      window.location.href = '/api/auth/google';
+      setErrorMessage('Google authentication is not configured yet. Please use email/password signup.');
     } catch {
       setErrorMessage('Google signup failed. Please try again.');
     } finally {
@@ -242,6 +261,12 @@ const SignupPage = () => {
                   {successMessage && (
                     <div className="mb-4 p-3 rounded-xl bg-green-50 border border-green-200 text-green-700 text-sm" role="alert">
                       {successMessage}
+                    </div>
+                  )}
+
+                  {showVerificationNotice && (
+                    <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm" role="alert">
+                      <strong>Email verification required:</strong> A verification link has been sent to your email. Please check your inbox (and spam folder) and click the link to activate your account. You can log in after verification.
                     </div>
                   )}
 

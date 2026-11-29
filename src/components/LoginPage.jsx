@@ -1,10 +1,22 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import Navbar from './Navbar';
+import { useAuth } from '../context/AuthContext';
+import { supabase } from '../lib/supabase';
 
 const LoginPage = () => {
+  const navigate = useNavigate();
+  const { signIn, isShopkeeper, isCustomer } = useAuth();
+
   const [accountType, setAccountType] = useState('Shopkeeper');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
+  const [errors, setErrors] = useState({});
+  const [isLoading, setIsLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [successMessage, setSuccessMessage] = useState('');
 
   const benefits = [
     {
@@ -26,6 +38,97 @@ const LoginPage = () => {
       ),
     },
   ];
+
+  const validateEmail = (email) => {
+    const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    return re.test(email);
+  };
+
+  const handleEmailChange = (e) => {
+    setEmail(e.target.value);
+    if (errors.email) {
+      setErrors((prev) => ({ ...prev, email: '' }));
+    }
+  };
+
+  const handlePasswordChange = (e) => {
+    setPassword(e.target.value);
+    if (errors.password) {
+      setErrors((prev) => ({ ...prev, password: '' }));
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setErrorMessage('');
+    setSuccessMessage('');
+
+    const newErrors = {};
+
+    if (!email) {
+      newErrors.email = 'Email address is required';
+    } else if (!validateEmail(email)) {
+      newErrors.email = 'Please enter a valid email address';
+    }
+
+    if (!password) {
+      newErrors.password = 'Password is required';
+    }
+
+    if (Object.keys(newErrors).length > 0) {
+      setErrors(newErrors);
+      return;
+    }
+
+    setIsLoading(true);
+
+    try {
+      const { data, error } = await signIn(email, password);
+
+      if (error) {
+        if (error.message.includes('Email not confirmed') || error.message.includes('email not verified')) {
+          setErrorMessage('Please verify your email address before logging in. Check your inbox for the verification link.');
+        } else if (error.message.includes('Invalid login credentials') || error.message.includes('invalid credentials')) {
+          setErrorMessage('Invalid email or password. Please try again.');
+        } else {
+          setErrorMessage(error.message || 'Login failed. Please try again.');
+        }
+        return;
+      }
+
+      if (data.user) {
+        // The AuthContext will handle profile checking via onAuthStateChange
+        // Give it a moment to update
+        setTimeout(() => {
+          if (accountType === 'Shopkeeper') {
+            if (isShopkeeper) {
+              setSuccessMessage('Login successful! Redirecting to dashboard...');
+              setTimeout(() => {
+                navigate('/dashboard');
+              }, 1000);
+            } else {
+              setErrorMessage('This account is not authorized for shopkeeper access.');
+              supabase.auth.signOut();
+            }
+          } else if (accountType === 'Customer') {
+            if (isCustomer) {
+              setSuccessMessage('Login successful! Redirecting to customer dashboard...');
+              setTimeout(() => {
+                navigate('/customer/dashboard');
+              }, 1000);
+            } else {
+              setErrorMessage('This account is not authorized for customer access.');
+              supabase.auth.signOut();
+            }
+          }
+        }, 500);
+      }
+    } catch {
+      setErrorMessage('Network error. Please check your connection and try again.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-white">
@@ -92,18 +195,40 @@ const LoginPage = () => {
                     </h1>
                   </div>
 
-                  <form className="space-y-4" onSubmit={(e) => e.preventDefault()}>
+                  {errorMessage && (
+                    <div className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm" role="alert">
+                      {errorMessage}
+                    </div>
+                  )}
+
+                  {successMessage && (
+                    <div className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-700 text-sm" role="alert">
+                      {successMessage}
+                    </div>
+                  )}
+
+                  <form className="space-y-4" onSubmit={handleSubmit}>
                     <div>
-                      <label htmlFor="mobile" className="block text-sm font-semibold text-primary-navy mb-2">
-                        Mobile Number
+                      <label htmlFor="email" className="block text-sm font-semibold text-primary-navy mb-2">
+                        Email Address
                       </label>
                       <input
-                        id="mobile"
-                        type="tel"
-                        inputMode="numeric"
-                        placeholder="Enter Mobile Number"
-                        className="w-full rounded-xl border border-gray-border bg-cyan-light/40 px-4 py-2.5 text-primary-navy placeholder-primary-dark/40 focus:outline-none focus:border-teal focus:ring-2 focus:ring-teal/30 transition"
+                        id="email"
+                        type="email"
+                        autoComplete="email"
+                        placeholder="Enter your email address"
+                        value={email}
+                        onChange={handleEmailChange}
+                        className={`w-full rounded-xl border border-gray-border bg-cyan-light/40 px-4 py-2.5 text-primary-navy placeholder-primary-dark/40 focus:outline-none focus:border-teal focus:ring-2 focus:ring-teal/30 transition ${errors.email ? 'border-red-400 focus:border-red-400 focus:ring-red-400/30' : ''}`}
+                        aria-invalid={errors.email ? 'true' : 'false'}
+                        aria-describedby={errors.email ? 'email-error' : undefined}
+                        disabled={isLoading}
                       />
+                      {errors.email && (
+                        <p id="email-error" className="mt-1.5 text-sm text-red-500" role="alert">
+                          {errors.email}
+                        </p>
+                      )}
                     </div>
 
                     <div>
@@ -119,6 +244,7 @@ const LoginPage = () => {
                                 ? 'bg-primary-navy text-white shadow'
                                 : 'text-primary-dark/70 hover:text-primary-navy'
                             }`}
+                            disabled={isLoading}
                           >
                             {type}
                           </button>
@@ -134,14 +260,21 @@ const LoginPage = () => {
                         <input
                           id="password"
                           type={showPassword ? 'text' : 'password'}
+                          autoComplete="current-password"
                           placeholder="Enter Password"
-                          className="w-full rounded-xl border border-gray-border bg-cyan-light/40 px-4 py-2.5 pr-12 text-primary-navy placeholder-primary-dark/40 focus:outline-none focus:border-teal focus:ring-2 focus:ring-teal/30 transition"
+                          value={password}
+                          onChange={handlePasswordChange}
+                          className={`w-full rounded-xl border border-gray-border bg-cyan-light/40 px-4 py-2.5 pr-12 text-primary-navy placeholder-primary-dark/40 focus:outline-none focus:border-teal focus:ring-2 focus:ring-teal/30 transition ${errors.password ? 'border-red-400 focus:border-red-400 focus:ring-red-400/30' : ''}`}
+                          aria-invalid={errors.password ? 'true' : 'false'}
+                          aria-describedby={errors.password ? 'password-error' : undefined}
+                          disabled={isLoading}
                         />
                         <button
                           type="button"
                           onClick={() => setShowPassword((v) => !v)}
                           aria-label={showPassword ? 'Hide password' : 'Show password'}
                           className="absolute inset-y-0 right-0 px-4 flex items-center text-primary-dark/50 hover:text-teal transition-colors"
+                          disabled={isLoading}
                         >
                           {showPassword ? (
                             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -155,6 +288,11 @@ const LoginPage = () => {
                           )}
                         </button>
                       </div>
+                      {errors.password && (
+                        <p id="password-error" className="mt-1.5 text-sm text-red-500" role="alert">
+                          {errors.password}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex items-center justify-between pt-1">
@@ -164,6 +302,7 @@ const LoginPage = () => {
                           checked={rememberMe}
                           onChange={(e) => setRememberMe(e.target.checked)}
                           className="w-4 h-4 rounded border-gray-border text-primary-navy focus:ring-teal/30"
+                          disabled={isLoading}
                         />
                         <span className="text-sm text-primary-dark/70">Remember Me</span>
                       </label>
@@ -172,8 +311,18 @@ const LoginPage = () => {
                       </a>
                     </div>
 
-                    <button type="submit" className="btn-primary w-full justify-center text-base py-3">
-                      Login
+                    <button type="submit" className="btn-primary w-full justify-center text-base py-3" disabled={isLoading}>
+                      {isLoading ? (
+                        <>
+                          <svg className="animate-spin -ml-1 mr-2 h-5 w-5 text-white" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                          </svg>
+                          Logging in...
+                        </>
+                      ) : (
+                        'Login'
+                      )}
                     </button>
                   </form>
 
