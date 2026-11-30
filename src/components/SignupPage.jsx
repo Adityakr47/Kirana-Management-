@@ -1,26 +1,27 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Navbar from './Navbar';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 
 const SignupPage = () => {
   const navigate = useNavigate();
-  const { signUp } = useAuth();
+  const { signup, loading: authLoading } = useAuth();
 
   const [formData, setFormData] = useState({
     email: '',
     password: '',
     confirmPassword: '',
+    fullName: '',
   });
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [errors, setErrors] = useState({});
   const [isLoading, setIsLoading] = useState(false);
-  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [accountType, setAccountType] = useState('shopkeeper');
-  const [showVerificationNotice, setShowVerificationNotice] = useState(false);
+
+  const isSubmitLoading = isLoading || authLoading;
 
   const validateEmail = (email) => {
     const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -56,33 +57,16 @@ const SignupPage = () => {
     }
   };
 
-  const provisionRole = async (userId) => {
-    const endpoint = accountType === 'shopkeeper' 
-      ? '/functions/v1/provision-shopkeeper' 
-      : '/functions/v1/provision-customer';
-
-    const response = await fetch(`${window.location.origin}${endpoint}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_id: userId }),
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || 'Provisioning failed');
-    }
-
-    return data;
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMessage('');
     setSuccessMessage('');
-    setShowVerificationNotice(false);
 
     const newErrors = {};
+
+    if (!formData.fullName) {
+      newErrors.fullName = 'Full name is required';
+    }
 
     if (!formData.email) {
       newErrors.email = 'Email address is required';
@@ -113,51 +97,20 @@ const SignupPage = () => {
     setIsLoading(true);
 
     try {
-      const { data, error } = await signUp(formData.email, formData.password);
-
-      if (error) {
-        if (error.message.includes('already registered') || error.message.includes('already exists')) {
-          setErrorMessage('An account with this email already exists');
-        } else {
-          setErrorMessage(error.message || 'Registration failed. Please try again.');
-        }
-        return;
-      }
-
-      if (data.user) {
-        // Provision role via Edge Function (server-side)
-        await provisionRole(data.user.id);
-
-        if (!data.session) {
-          // Email verification required
-          setShowVerificationNotice(true);
-          setSuccessMessage('Account created! Please check your email and click the verification link to activate your account.');
-        } else {
-          // Auto-confirmed
-          setSuccessMessage('Account created successfully! Redirecting...');
-          setTimeout(() => {
-            navigate(accountType === 'shopkeeper' ? '/dashboard' : '/customer/dashboard');
-          }, 1500);
-        }
-      }
-    } catch (err) {
-      setErrorMessage(err.message || 'Network error. Please check your connection and try again.');
+      await signup(formData.email, formData.password, formData.fullName, accountType);
+      setSuccessMessage('Account created successfully! Please check your email to verify your account.');
+      setTimeout(() => {
+        navigate('/login');
+      }, 3000);
+    } catch (error) {
+      setErrorMessage(error.message);
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleGoogleSignup = async () => {
-    setErrorMessage('');
-    setIsGoogleLoading(true);
-
-    try {
-      setErrorMessage('Google authentication is not configured yet. Please use email/password signup.');
-    } catch {
-      setErrorMessage('Google signup failed. Please try again.');
-    } finally {
-      setIsGoogleLoading(false);
-    }
+  const handleGoogleSignup = () => {
+    setErrorMessage('Google authentication is not configured yet. Please use email/password signup.');
   };
 
   const passwordRequirements = [
@@ -264,12 +217,6 @@ const SignupPage = () => {
                     </div>
                   )}
 
-                  {showVerificationNotice && (
-                    <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm" role="alert">
-                      <strong>Email verification required:</strong> A verification link has been sent to your email. Please check your inbox (and spam folder) and click the link to activate your account. You can log in after verification.
-                    </div>
-                  )}
-
                   <form className="space-y-3.5" onSubmit={handleSubmit}>
                     <div>
                       <span className="block text-sm font-semibold text-primary-navy mb-1.5">Account Type</span>
@@ -288,12 +235,41 @@ const SignupPage = () => {
                                 : 'text-primary-dark/70 hover:text-primary-navy'
                             }`}
                             aria-pressed={accountType === option.value}
-                            disabled={isLoading}
+                            disabled={isSubmitLoading}
                           >
                             {option.label}
                           </button>
                         ))}
                       </div>
+                      {accountType === 'customer' && (
+                        <p className="mt-1.5 text-xs text-amber-600">
+                          Customer authentication coming soon
+                        </p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label htmlFor="fullName" className="block text-sm font-semibold text-primary-navy mb-1.5">
+                        Full Name
+                      </label>
+                      <input
+                        id="fullName"
+                        name="fullName"
+                        type="text"
+                        autoComplete="name"
+                        placeholder="Enter your full name"
+                        value={formData.fullName}
+                        onChange={handleChange}
+                        className={`w-full rounded-xl border border-gray-border bg-cyan-light/40 px-4 py-2.5 text-primary-navy placeholder-primary-dark/40 focus:outline-none focus:border-teal focus:ring-2 focus:ring-teal/30 transition ${errors.fullName ? 'border-red-400 focus:border-red-400 focus:ring-red-400/30' : ''}`}
+                        aria-invalid={errors.fullName ? 'true' : 'false'}
+                        aria-describedby={errors.fullName ? 'fullName-error' : undefined}
+                        disabled={isSubmitLoading}
+                      />
+                      {errors.fullName && (
+                        <p id="fullName-error" className="mt-1 text-sm text-red-500" role="alert">
+                          {errors.fullName}
+                        </p>
+                      )}
                     </div>
 
                     <div>
@@ -311,7 +287,7 @@ const SignupPage = () => {
                         className={`w-full rounded-xl border border-gray-border bg-cyan-light/40 px-4 py-2.5 text-primary-navy placeholder-primary-dark/40 focus:outline-none focus:border-teal focus:ring-2 focus:ring-teal/30 transition ${errors.email ? 'border-red-400 focus:border-red-400 focus:ring-red-400/30' : ''}`}
                         aria-invalid={errors.email ? 'true' : 'false'}
                         aria-describedby={errors.email ? 'email-error' : undefined}
-                        disabled={isLoading}
+                        disabled={isSubmitLoading}
                       />
                       {errors.email && (
                         <p id="email-error" className="mt-1 text-sm text-red-500" role="alert">
@@ -336,15 +312,15 @@ const SignupPage = () => {
                           className={`w-full rounded-xl border border-gray-border bg-cyan-light/40 px-4 py-2.5 pr-12 text-primary-navy placeholder-primary-dark/40 focus:outline-none focus:border-teal focus:ring-2 focus:ring-teal/30 transition ${errors.password ? 'border-red-400 focus:border-red-400 focus:ring-red-400/30' : ''}`}
                           aria-invalid={errors.password ? 'true' : 'false'}
                           aria-describedby={errors.password ? 'password-error' : 'password-hint'}
-                          disabled={isLoading}
+                          disabled={isSubmitLoading}
                         />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword((v) => !v)}
-                          aria-label={showPassword ? 'Hide password' : 'Show password'}
-                          className="absolute inset-y-0 right-0 px-4 flex items-center text-primary-dark/50 hover:text-teal transition-colors"
-                          disabled={isLoading}
-                        >
+<button
+                           type="button"
+                           onClick={() => setShowPassword((v) => !v)}
+                           aria-label={showPassword ? 'Hide password' : 'Show password'}
+                           className="absolute inset-y-0 right-0 px-4 flex items-center text-primary-dark/50 hover:text-teal transition-colors"
+                           disabled={isSubmitLoading}
+                         >
                           {showPassword ? (
                             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.324m6.662-6.662A10.05 10.05 0 0112 5c4.478 0 8.268 2.943 9.543 7a9.97 9.97 0 01-1.563 3.324M15 12a3 3 0 11-6 0 3 3 0 016 0zM3 3l18 18" />
@@ -381,26 +357,26 @@ const SignupPage = () => {
                         Confirm Password
                       </label>
                       <div className="relative">
-                        <input
-                          id="confirmPassword"
-                          name="confirmPassword"
-                          type={showConfirmPassword ? 'text' : 'password'}
-                          autoComplete="new-password"
-                          placeholder="Confirm your password"
-                          value={formData.confirmPassword}
-                          onChange={handleChange}
-                          className={`w-full rounded-xl border border-gray-border bg-cyan-light/40 px-4 py-2.5 pr-12 text-primary-navy placeholder-primary-dark/40 focus:outline-none focus:border-teal focus:ring-2 focus:ring-teal/30 transition ${errors.confirmPassword ? 'border-red-400 focus:border-red-400 focus:ring-red-400/30' : ''}`}
-                          aria-invalid={errors.confirmPassword ? 'true' : 'false'}
-                          aria-describedby={errors.confirmPassword ? 'confirm-error' : undefined}
-                          disabled={isLoading}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowConfirmPassword((v) => !v)}
-                          aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
-                          className="absolute inset-y-0 right-0 px-4 flex items-center text-primary-dark/50 hover:text-teal transition-colors"
-                          disabled={isLoading}
-                        >
+<input
+                           id="confirmPassword"
+                           name="confirmPassword"
+                           type={showConfirmPassword ? 'text' : 'password'}
+                           autoComplete="new-password"
+                           placeholder="Confirm your password"
+                           value={formData.confirmPassword}
+                           onChange={handleChange}
+                           className={`w-full rounded-xl border border-gray-border bg-cyan-light/40 px-4 py-2.5 pr-12 text-primary-navy placeholder-primary-dark/40 focus:outline-none focus:border-teal focus:ring-2 focus:ring-teal/30 transition ${errors.confirmPassword ? 'border-red-400 focus:border-red-400 focus:ring-red-400/30' : ''}`}
+                           aria-invalid={errors.confirmPassword ? 'true' : 'false'}
+                           aria-describedby={errors.confirmPassword ? 'confirm-error' : undefined}
+                           disabled={isSubmitLoading}
+                         />
+                         <button
+                           type="button"
+                           onClick={() => setShowConfirmPassword((v) => !v)}
+                           aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
+                           className="absolute inset-y-0 right-0 px-4 flex items-center text-primary-dark/50 hover:text-teal transition-colors"
+                           disabled={isSubmitLoading}
+                         >
                           {showConfirmPassword ? (
                             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.324m6.662-6.662A10.05 10.05 0 0112 5c4.478 0 8.268 2.943 9.543 7a9.97 9.97 0 01-1.563 3.324M15 12a3 3 0 11-6 0 3 3 0 016 0zM3 3l18 18" />
@@ -423,9 +399,9 @@ const SignupPage = () => {
                     <button
                       type="submit"
                       className="btn-primary w-full justify-center text-base py-2.5"
-                      disabled={isLoading}
+                      disabled={isSubmitLoading}
                     >
-                      {isLoading ? (
+                      {isSubmitLoading ? (
                         <>
                           <svg className="animate-spin -ml-1 mr-2 h-5 w-5 text-white" fill="none" viewBox="0 0 24 24" aria-hidden="true">
                             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
@@ -451,8 +427,7 @@ const SignupPage = () => {
                   <button
                     type="button"
                     onClick={handleGoogleSignup}
-                    disabled={isGoogleLoading}
-                    className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-xl border border-gray-border bg-white text-primary-navy font-medium hover:bg-cyan-light/50 hover:border-teal/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-xl border border-gray-border bg-white text-primary-navy font-medium hover:bg-cyan-light/50 hover:border-teal/50 transition-colors"
                   >
                     <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true">
                       <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
@@ -460,7 +435,7 @@ const SignupPage = () => {
                       <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
                       <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
                     </svg>
-                    <span>{isGoogleLoading ? 'Connecting...' : 'Continue with Google'}</span>
+                    <span>Continue with Google</span>
                   </button>
 
                   <p className="mt-4 text-center text-sm text-primary-dark/70">

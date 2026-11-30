@@ -1,113 +1,148 @@
-import { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import { supabase } from '../lib/supabase';
+import { useState, useEffect, useCallback } from 'react';
+import { authService } from '../services/authService';
+import { AuthContext } from './AuthContext';
 
-const AuthContext = createContext(null);
-
-export function AuthProvider({ children }) {
+export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
-  const [shopkeeperProfile, setShopkeeperProfile] = useState(null);
-  const [customerProfile, setCustomerProfile] = useState(null);
+  const [session, setSession] = useState(null);
+  const [role, setRole] = useState(null);
+  const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [initialized, setInitialized] = useState(false);
 
-  const checkProfiles = useCallback(async (userId) => {
+  const fetchProfile = useCallback(async (currentUser, currentRole) => {
+    if (!currentUser || !currentRole) {
+      setProfile(null);
+      return;
+    }
     try {
-      // Check shopkeeper profile
-      const { data: shopkeeperData } = await supabase
-        .from('shopkeeper_profiles')
-        .select('*')
-        .eq('id', userId)
-        .single();
+      const profileData = await authService.getUserProfile(currentUser.id, currentRole);
+      setProfile(profileData);
+    } catch (error) {
+      console.error('Failed to fetch profile:', error);
+      setProfile(null);
+    }
+  }, []);
 
-      // Check customer profile
-      const { data: customerData } = await supabase
-        .from('customer_profiles')
-        .select('*')
-        .eq('id', userId)
-        .single();
-
-      // Determine role from app_metadata (authoritative) and profile existence
-      const appRole = user?.app_metadata?.role;
-
-      if (appRole === 'shopkeeper' && shopkeeperData) {
-        setShopkeeperProfile(shopkeeperData);
-        setCustomerProfile(null);
-      } else if (appRole === 'customer' && customerData) {
-        setCustomerProfile(customerData);
-        setShopkeeperProfile(null);
-      } else {
-        // No valid role/profile combination
-        setShopkeeperProfile(null);
-        setCustomerProfile(null);
+  const initializeAuth = useCallback(async () => {
+    try {
+      const currentSession = await authService.getSession();
+      if (currentSession?.user) {
+        const currentUser = currentSession.user;
+        const userRole = currentUser.user_metadata?.role || 'customer';
+        
+        setSession(currentSession);
+        setUser(currentUser);
+        setRole(userRole);
+        await fetchProfile(currentUser, userRole);
       }
-    } catch {
-      setShopkeeperProfile(null);
-      setCustomerProfile(null);
+    } catch (error) {
+      console.error('Auth initialization error:', error);
+    } finally {
+      setLoading(false);
+      setInitialized(true);
+    }
+  }, [fetchProfile]);
+
+  useEffect(() => {
+    let mounted = true;
+    
+    const init = async () => {
+      await initializeAuth();
+      if (!mounted) return;
+    };
+    
+    init();
+
+    const { data: { subscription } } = authService.onAuthStateChange(async (event, currentSession) => {
+      if (!mounted) return;
+      
+      if (event === 'SIGNED_IN' && currentSession?.user) {
+        const currentUser = currentSession.user;
+        const userRole = currentUser.user_metadata?.role || 'customer';
+        
+        setSession(currentSession);
+        setUser(currentUser);
+        setRole(userRole);
+        await fetchProfile(currentUser, userRole);
+      } else if (event === 'SIGNED_OUT') {
+        setSession(null);
+        setUser(null);
+        setRole(null);
+        setProfile(null);
+      } else if (event === 'TOKEN_REFRESHED' && currentSession?.user) {
+        setSession(currentSession);
+        const currentUser = currentSession.user;
+        const userRole = currentUser.user_metadata?.role || 'customer';
+        setRole(userRole);
+        await fetchProfile(currentUser, userRole);
+      }
+      setLoading(false);
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, [initializeAuth, fetchProfile]);
+
+  const signup = async (email, password, fullName, role) => {
+    setLoading(true);
+    try {
+      const data = await authService.signup(email, password, fullName, role);
+      return data;
     } finally {
       setLoading(false);
     }
-  }, [user]);
-
-  useEffect(() => {
-    // Get initial session
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setUser(session?.user ?? null);
-      if (session?.user) {
-        checkProfiles(session.user.id);
-      } else {
-        setLoading(false);
-      }
-    });
-
-    // Listen for auth changes
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      setUser(session?.user ?? null);
-      if (session?.user) {
-        await checkProfiles(session.user.id);
-      } else {
-        setShopkeeperProfile(null);
-        setCustomerProfile(null);
-        setLoading(false);
-      }
-    });
-
-    return () => subscription.unsubscribe();
-  }, [checkProfiles]);
-
-  const signUp = async (email, password) => {
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        emailRedirectTo: `${window.location.origin}/auth/callback`,
-      },
-    });
-    return { data, error };
   };
 
-  const signIn = async (email, password) => {
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
-    return { data, error };
+  const login = async (email, password, selectedRole) => {
+    setLoading(true);
+    try {
+      const result = await authService.login(email, password, selectedRole);
+      return result;
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const signOut = async () => {
-    const { error } = await supabase.auth.signOut();
-    return { error };
+  const logout = async () => {
+    setLoading(true);
+    try {
+      await authService.logout();
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const updateProfile = async (updates) => {
+    if (!user || !role) return null;
+    try {
+      const updatedProfile = await authService.updateProfile(user.id, role, updates);
+      if (updatedProfile) {
+        setProfile(updatedProfile);
+      }
+      return updatedProfile;
+    } catch (error) {
+      console.error('Profile update error:', error);
+      throw error;
+    }
   };
 
   const value = {
     user,
-    shopkeeperProfile,
-    customerProfile,
+    session,
+    role,
+    profile,
     loading,
-    isShopkeeper: !!shopkeeperProfile,
-    isCustomer: !!customerProfile,
-    signUp,
-    signIn,
-    signOut,
-    checkProfiles,
+    initialized,
+    signup,
+    login,
+    logout,
+    updateProfile,
+    isAuthenticated: !!session,
+    isShopkeeper: role === 'shopkeeper',
+    isCustomer: role === 'customer',
   };
 
   return (
@@ -115,12 +150,4 @@ export function AuthProvider({ children }) {
       {children}
     </AuthContext.Provider>
   );
-}
-
-export function useAuth() {
-  const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
-  return context;
-}
+};

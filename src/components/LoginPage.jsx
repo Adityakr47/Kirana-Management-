@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Navbar from './Navbar';
-import { useAuth } from '../context/AuthContext';
-import { supabase } from '../lib/supabase';
+import { useAuth } from '../context/useAuth';
 
 const LoginPage = () => {
   const navigate = useNavigate();
-  const { signIn, isShopkeeper, isCustomer } = useAuth();
+  const { login, loading: authLoading } = useAuth();
 
   const [accountType, setAccountType] = useState('Shopkeeper');
   const [email, setEmail] = useState('');
@@ -17,6 +16,8 @@ const LoginPage = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+
+  const isSubmitLoading = isLoading || authLoading;
 
   const benefits = [
     {
@@ -83,48 +84,17 @@ const LoginPage = () => {
     setIsLoading(true);
 
     try {
-      const { data, error } = await signIn(email, password);
-
-      if (error) {
-        if (error.message.includes('Email not confirmed') || error.message.includes('email not verified')) {
-          setErrorMessage('Please verify your email address before logging in. Check your inbox for the verification link.');
-        } else if (error.message.includes('Invalid login credentials') || error.message.includes('invalid credentials')) {
-          setErrorMessage('Invalid email or password. Please try again.');
+      await login(email, password, accountType);
+      setSuccessMessage('Login successful! Redirecting...');
+      setTimeout(() => {
+        if (accountType === 'Shopkeeper') {
+          navigate('/admin');
         } else {
-          setErrorMessage(error.message || 'Login failed. Please try again.');
+          navigate('/user');
         }
-        return;
-      }
-
-      if (data.user) {
-        // The AuthContext will handle profile checking via onAuthStateChange
-        // Give it a moment to update
-        setTimeout(() => {
-          if (accountType === 'Shopkeeper') {
-            if (isShopkeeper) {
-              setSuccessMessage('Login successful! Redirecting to dashboard...');
-              setTimeout(() => {
-                navigate('/dashboard');
-              }, 1000);
-            } else {
-              setErrorMessage('This account is not authorized for shopkeeper access.');
-              supabase.auth.signOut();
-            }
-          } else if (accountType === 'Customer') {
-            if (isCustomer) {
-              setSuccessMessage('Login successful! Redirecting to customer dashboard...');
-              setTimeout(() => {
-                navigate('/customer/dashboard');
-              }, 1000);
-            } else {
-              setErrorMessage('This account is not authorized for customer access.');
-              supabase.auth.signOut();
-            }
-          }
-        }, 500);
-      }
-    } catch {
-      setErrorMessage('Network error. Please check your connection and try again.');
+      }, 1000);
+    } catch (error) {
+      setErrorMessage(error.message);
     } finally {
       setIsLoading(false);
     }
@@ -222,7 +192,7 @@ const LoginPage = () => {
                         className={`w-full rounded-xl border border-gray-border bg-cyan-light/40 px-4 py-2.5 text-primary-navy placeholder-primary-dark/40 focus:outline-none focus:border-teal focus:ring-2 focus:ring-teal/30 transition ${errors.email ? 'border-red-400 focus:border-red-400 focus:ring-red-400/30' : ''}`}
                         aria-invalid={errors.email ? 'true' : 'false'}
                         aria-describedby={errors.email ? 'email-error' : undefined}
-                        disabled={isLoading}
+                        disabled={isSubmitLoading}
                       />
                       {errors.email && (
                         <p id="email-error" className="mt-1.5 text-sm text-red-500" role="alert">
@@ -244,7 +214,7 @@ const LoginPage = () => {
                                 ? 'bg-primary-navy text-white shadow'
                                 : 'text-primary-dark/70 hover:text-primary-navy'
                             }`}
-                            disabled={isLoading}
+                            disabled={isSubmitLoading}
                           >
                             {type}
                           </button>
@@ -267,15 +237,15 @@ const LoginPage = () => {
                           className={`w-full rounded-xl border border-gray-border bg-cyan-light/40 px-4 py-2.5 pr-12 text-primary-navy placeholder-primary-dark/40 focus:outline-none focus:border-teal focus:ring-2 focus:ring-teal/30 transition ${errors.password ? 'border-red-400 focus:border-red-400 focus:ring-red-400/30' : ''}`}
                           aria-invalid={errors.password ? 'true' : 'false'}
                           aria-describedby={errors.password ? 'password-error' : undefined}
-                          disabled={isLoading}
+                          disabled={isSubmitLoading}
                         />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword((v) => !v)}
-                          aria-label={showPassword ? 'Hide password' : 'Show password'}
-                          className="absolute inset-y-0 right-0 px-4 flex items-center text-primary-dark/50 hover:text-teal transition-colors"
-                          disabled={isLoading}
-                        >
+<button
+                           type="button"
+                           onClick={() => setShowPassword((v) => !v)}
+                           aria-label={showPassword ? 'Hide password' : 'Show password'}
+                           className="absolute inset-y-0 right-0 px-4 flex items-center text-primary-dark/50 hover:text-teal transition-colors"
+                           disabled={isSubmitLoading}
+                         >
                           {showPassword ? (
                             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.324m6.662-6.662A10.05 10.05 0 0112 5c4.478 0 8.268 2.943 9.543 7a9.97 9.97 0 01-1.563 3.324M15 12a3 3 0 11-6 0 3 3 0 016 0zM3 3l18 18" />
@@ -302,7 +272,7 @@ const LoginPage = () => {
                           checked={rememberMe}
                           onChange={(e) => setRememberMe(e.target.checked)}
                           className="w-4 h-4 rounded border-gray-border text-primary-navy focus:ring-teal/30"
-                          disabled={isLoading}
+                          disabled={isSubmitLoading}
                         />
                         <span className="text-sm text-primary-dark/70">Remember Me</span>
                       </label>
@@ -311,8 +281,8 @@ const LoginPage = () => {
                       </a>
                     </div>
 
-                    <button type="submit" className="btn-primary w-full justify-center text-base py-3" disabled={isLoading}>
-                      {isLoading ? (
+                    <button type="submit" className="btn-primary w-full justify-center text-base py-3" disabled={isSubmitLoading}>
+                      {isSubmitLoading ? (
                         <>
                           <svg className="animate-spin -ml-1 mr-2 h-5 w-5 text-white" fill="none" viewBox="0 0 24 24" aria-hidden="true">
                             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
